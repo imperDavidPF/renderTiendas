@@ -105,7 +105,6 @@ interface ControlsOverlayProps {
 
 const ControlsOverlay = ({ viewMode, onViewChange, onPresetView }: ControlsOverlayProps) => {
   const [showInfo, setShowInfo] = useState(true);
-  const [expanded, setExpanded] = useState(false);
 
   return (
     <>

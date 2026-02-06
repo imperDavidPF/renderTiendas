@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Home } from 'lucide-react';
 import SceneContainer from '../layout/SceneContainer';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {motion} from 'framer-motion'
 
 const HomePage = () => {
@@ -129,10 +129,10 @@ const HomePage = () => {
             {/* Contenedor del icono con efecto visual */}
             <div className="relative">
               {/* Anillo animado con gradiente */}
-              <div className="absolute -inset-4 rounded-full bg-gradient-to-r from-[#4A8B2C] to-[#c7d841] opacity-30 animate-pulse"></div>
+              <div className="absolute -inset-4 rounded-full bg-linear-to-r from-[#4A8B2C] to-[#c7d841] opacity-30 animate-pulse"></div>
               
               {/* Icono central */}
-              <div className="relative w-32 h-32 rounded-full bg-gradient-to-br from-gray-900 to-gray-800 flex items-center justify-center shadow-2xl border border-gray-700 hover:scale-105 transition-transform duration-300">
+              <div className="relative w-32 h-32 rounded-full bg-linear-to-br from-gray-900 to-gray-800 flex items-center justify-center shadow-2xl border border-gray-700 hover:scale-105 transition-transform duration-300">
                 <Home 
                   className="text-white"
                   size={48}

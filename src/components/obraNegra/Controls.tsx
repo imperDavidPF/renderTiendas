@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, Home, RotateCcw, Move3D, User, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Maximize, Layers } from 'lucide-react';
+import { Eye, Home, RotateCcw, Move3D,ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Maximize, Layers } from 'lucide-react';
 
 interface ControlsProps {
   viewMode: 'exterior' | 'interior';
