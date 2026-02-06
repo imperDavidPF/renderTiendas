@@ -2,6 +2,11 @@ import { ChevronLeft, ChevronRight, Home } from 'lucide-react';
 import SceneContainer from '../layout/SceneContainer';
 import { useCallback, useEffect, useState } from 'react';
 import {motion} from 'framer-motion'
+import imgCubetas from '../../public/img/imgCubetas.png';
+import imgImper from '../../public/slider/Impermeabilizantes.webp';
+import imgPinta from '../../public/slider/Pinturas.webp';
+import imgConcreto from '../../public/slider/Productos_para_Concreto.webp';
+import imgSelladores from '../../public/slider/Selladores_1.webp';
 
 const HomePage = () => {
 
@@ -23,25 +28,25 @@ const HomePage = () => {
       id: 1,
       title: 'Impermeabiliza',
       description: 'Protección absoluta que desafía al tiempo y a los elementos, asegurando espacios secos y seguros por años.',
-      bgImage: "../src/img/slider/Impermeabilizantes.webp"
+      bgImage: imgImper
     },
     {
       id: 2,
       title: "Pinta",
       description: "Explora conceptos de diseño innovadores que combinan funcionalidad y estética.",
-      bgImage: "../src/img/slider/Pinturas.webp",
+      bgImage: imgPinta
     },
     {
       id: 3,
       title: "Construye",
       description: "Soluciones sostenibles para un futuro mejor. Comprometidos con el medio ambiente.",
-      bgImage: "../src/img/slider/Productos_para_Concreto.webp",
+      bgImage: imgConcreto
     },
     {
       id: 4,
       title: "Sella",
       description: "Soluciones sostenibles para un futuro mejor. Comprometidos con el medio ambiente.",
-      bgImage: "../src/img/slider/Selladores_1.webp",
+      bgImage: imgSelladores
     },
   ];
 
@@ -113,7 +118,7 @@ const HomePage = () => {
           type: "spring",
           stiffness: 50
         }}
-        src="/src/img/imgCubetas.png"
+        src={imgCubetas}
         alt="img cubetas"
         className="absolute top-10 w-100 right-0.5 z-20"
       />
