@@ -300,11 +300,6 @@ const Wall = ({
   );
 };
 
-const Floor = ({ position, size }: { position: [number, number, number]; size: [number, number, number] }) => (
-  <mesh position={position} material={floorMaterial} receiveShadow>
-    <boxGeometry args={size} />
-  </mesh>
-);
 
 // Componente para cimentación (zapata corrida)
 const Foundation = ({ position, size }: { position: [number, number, number]; size: [number, number, number] }) => (

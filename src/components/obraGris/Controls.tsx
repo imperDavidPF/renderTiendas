@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, Home, RotateCcw, Move3D, User, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Maximize } from 'lucide-react';
+import { Eye, Home, Move3D, User, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Maximize } from 'lucide-react';
 
 interface ControlsProps {
   viewMode: 'orbit' | 'firstPerson';
