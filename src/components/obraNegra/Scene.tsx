@@ -1,128 +1,52 @@
 import { Canvas } from '@react-three/fiber';
-import { OrbitControls, PerspectiveCamera } from '@react-three/drei';
-import { Suspense, useState } from 'react';
+import { Suspense } from 'react';
 import House from './House';
-import Controls from './Controls';
+import { Terreno } from '../piscina/Terreno';
+import { PiscinaObraNegra } from '../piscina/PiscinaObraNegra';
+import { EXCAVACION } from '../piscina/medidas';
+import { ControlesEscena } from '../recorrido/ControlesEscena';
+import { Camara } from '../render3d/Camara';
+import { useVista, type Vista } from '../render3d/vistas';
+import { Effects } from '../render3d/Effects';
+import { SceneLighting } from '../render3d/SceneLighting';
+import { crearPBR, sinRepeticion } from '../render3d/materials';
+
+const dirtMaterial = sinRepeticion(crearPBR('brown_mud_dry', 3), 0.8);
 
 
 
 // Suelo simple
 const Ground = () => (
-  <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, 0]} receiveShadow>
-    <planeGeometry args={[50, 50]} />
-    <meshStandardMaterial 
-      color={0x707070}
-      roughness={0.9}
-      metalness={0.1}
-    />
-  </mesh>
+  <Terreno material={dirtMaterial} y={-0.02} hueco={EXCAVACION} />
 );
 
-interface SceneContentProps {
-  viewMode: 'exterior' | 'interior';
-  cameraPosition: [number, number, number];
-}
-
-const SceneContent = ({ viewMode, cameraPosition }: SceneContentProps) => {
-  return (
-    <>
-      <PerspectiveCamera 
-        makeDefault 
-        position={cameraPosition} 
-        fov={viewMode === 'interior' ? 70 : 50}
-      />
-      
-      <OrbitControls
-        enablePan={true}
-        enableZoom={true}
-        enableRotate={true}
-        minDistance={viewMode === 'interior' ? 1 : 3}
-        maxDistance={viewMode === 'interior' ? 15 : 40}
-        target={viewMode === 'interior' ? [0, 1.5, 0] : [0, 2, 0]}
-      />
-
-      {/* Iluminación para obra gris */}
-      <ambientLight intensity={0.8} />
-      <directionalLight
-        position={[10, 20, 10]}
-        intensity={1.2}
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-      />
-      <directionalLight position={[-5, 15, -5]} intensity={0.3} />
-      
-      {/* Suelo */}
-      <Ground />
-      
-      {/* Casa */}
-      <House />
-    </>
-  );
-};
+const SceneContent = ({ vista }: { vista: Vista }) => (
+  <>
+    <Camara vista={vista} etapa="obraNegra" />
+    <SceneLighting />
+    <Ground />
+    <House />
+    <PiscinaObraNegra />
+    <Effects />
+  </>
+);
 
 export const Scene = () => {
-  const [viewMode, setViewMode] = useState<'exterior' | 'interior'>('exterior');
-  const [cameraPosition, setCameraPosition] = useState<[number, number, number]>([12, 8, 12]);
-
-  const handleViewChange = (mode: 'exterior' | 'interior') => {
-    setViewMode(mode);
-    if (mode === 'interior') {
-      setCameraPosition([0, 1.7, 4]);
-    } else {
-      setCameraPosition([12, 8, 12]);
-    }
-  };
-
-  const handlePresetView = (preset: string) => {
-    switch (preset) {
-      case 'front':
-        setCameraPosition([0, 5, 15]);
-        setViewMode('exterior');
-        break;
-      case 'back':
-        setCameraPosition([0, 5, -15]);
-        setViewMode('exterior');
-        break;
-      case 'left':
-        setCameraPosition([-15, 5, 0]);
-        setViewMode('exterior');
-        break;
-      case 'right':
-        setCameraPosition([15, 5, 0]);
-        setViewMode('exterior');
-        break;
-      case 'top':
-        setCameraPosition([0, 25, 0.1]);
-        setViewMode('exterior');
-        break;
-      case 'reset':
-        setCameraPosition([12, 8, 12]);
-        setViewMode('exterior');
-        break;
-      case 'interior':
-        handleViewChange('interior');
-        break;
-      default:
-        setCameraPosition([12, 8, 12]);
-    }
-  };
+  const { vista, ver, caminar } = useVista();
 
   return (
     <div className="relative w-full h-screen bg-gray-200">
       <Canvas 
-        shadows 
+        shadows="percentage"
+        dpr={[1, 1.5]}
         className="w-full h-full"
       >
         <Suspense fallback={null}>
-          <SceneContent viewMode={viewMode} cameraPosition={cameraPosition} />
+          <SceneContent vista={vista} />
         </Suspense>
       </Canvas>
       
-      <Controls 
-        viewMode={viewMode}
-        onViewChange={handleViewChange}
-        onPresetView={handlePresetView}
-      />
+      <ControlesEscena vista={vista} ver={ver} caminar={caminar} />
     </div>
   );
 };

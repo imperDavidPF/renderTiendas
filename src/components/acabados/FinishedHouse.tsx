@@ -1,661 +1,283 @@
-import { useRef } from 'react';
 import * as THREE from 'three';
+import { Arboles } from '../casa/Arboles';
+import { cajaEnMuro, colocarEnMuro, crearFirme, crearLosas, crearMuros } from '../casa/geometrias';
+import {
+  ALERO_AZOTEA, ALTO_LOSA, AZOTEA, BARANDALES, BARANDALES_INTERIORES, BASE, ESCALERA, GROSOR, HUECO_ESCALERA, HUECO_VESTIBULO, LOSA_ENTREPISO, MURO_PIEDRA,
+  MUROS, NIVELES, ORILLA_AZOTEA, PRETILES, TECHO_TORRE, hojaCorrediza, numeroHojas, rectangulo, type Acabado,
+} from '../casa/plano';
+import { crearBarra, crearCaja, crearPlaca, crearReborde, unir } from '../render3d/geometrias';
+import { crearPBR } from '../render3d/materials';
+import { Jardin } from './Jardin';
+import { Muebles } from './Muebles';
+import { Puertas } from './Puertas';
+import { FONDO_MARCO, MARCO, haciaAfuera, herreriaMaterial, vidrioMaterial } from './canceleria';
 
-// === MATERIALS - MODERN WHITE FINISH ===
-const whiteConcreteMaterial = new THREE.MeshStandardMaterial({
-  color: 0xffffff,
-  roughness: 0.15,
-  metalness: 0.0,
+// Relieve de gotas aplastadas, como el que deja el rodillo en un acabado cáscara de naranja
+const crearCascaraNaranja = () => {
+  const n = 256;
+  const lienzo = document.createElement('canvas');
+  lienzo.width = lienzo.height = n;
+  const c = lienzo.getContext('2d')!;
+  c.fillStyle = '#404040';
+  c.fillRect(0, 0, n, n);
+  const azar = (i: number, k: number) => Math.abs(Math.sin(i * 12.9898 + k * 78.233) * 43758.5453) % 1;
+  for (let i = 0; i < 420; i++) {
+    const [x, y, r] = [azar(i, 1) * n, azar(i, 2) * n, 5 + azar(i, 3) * 7];
+    // Se repite en las orillas para que la textura empalme
+    for (const dx of [-n, 0, n]) {
+      for (const dy of [-n, 0, n]) {
+        const g = c.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+        g.addColorStop(0, 'rgba(255,255,255,0.55)');
+        g.addColorStop(0.6, 'rgba(255,255,255,0.35)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        c.fillStyle = g;
+        c.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+      }
+    }
+  }
+  const textura = new THREE.CanvasTexture(lienzo);
+  textura.wrapS = textura.wrapT = THREE.RepeatWrapping;
+  textura.repeat.setScalar(1 / 0.25);
+  textura.anisotropy = 8;
+  return textura;
+};
+
+// === MATERIALES ===
+const blancoMaterial = crearPBR('white_plaster_02', 2.5, { color: 0xf4f1ea }, true);
+const oscuroMaterial = new THREE.MeshStandardMaterial({ color: 0x5e5f60, roughness: 0.75, bumpMap: crearCascaraNaranja(), bumpScale: 1.3 });
+const piedraMaterial = crearPBR('rustic_stone_wall_02', 1.5, { normalScale: new THREE.Vector2(1.4, 1.4) });
+const maderaMaterial = crearPBR('oak_veneer_01', 1.8, {
+  color: new THREE.Color(1.45, 1.5, 1.25),
 });
+const pisoMaterial = crearPBR('marble_01', 3, { color: 0xe6ebff });
+const pavimentoMaterial = crearPBR('concrete_pavement', 1.8);
+const azoteaMaterial = crearPBR('white_plaster_02', 1.4, { color: 0xc9ccca, roughness: 0.9 }, true);
+const terracotaMaterial = crearPBR('white_plaster_02', 1.4, { color: 0xa8492f, roughness: 0.85 }, true);
+const cortinaMaterial = new THREE.MeshStandardMaterial({ color: 0xf3eee4, roughness: 0.95, side: THREE.DoubleSide });
+const luzMaterial = new THREE.MeshStandardMaterial({ color: 0xfff4e0, emissive: 0xffdca8, emissiveIntensity: 2 });
 
-const accentMaterial = new THREE.MeshStandardMaterial({
-  color: 0x2d2d2d,
-  roughness: 0.3,
-  metalness: 0.1,
-});
+const RECUBRIMIENTOS: Record<Acabado, THREE.Material> = {
+  blanco: blancoMaterial, oscuro: oscuroMaterial, piedra: piedraMaterial, madera: maderaMaterial,
+};
 
-const floorMaterial = new THREE.MeshStandardMaterial({
-  color: 0xf5f5f5,
-  roughness: 0.2,
-  metalness: 0.0,
-});
+// === GEOMETRÍA ===
+// Se arma una vez, a partir del plano, y se une por material
+/** Tela plegada que cuelga a un lado de la ventana */
+const crearCortina = (ancho: number, alto: number, x: number, y: number, z: number) => {
+  const g = new THREE.PlaneGeometry(ancho, alto, 48, 1);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 52) * 0.035);
+  g.computeVertexNormals();
+  return g.toNonIndexed().translate(x, y, z);
+};
 
-const glassMaterial = new THREE.MeshPhysicalMaterial({
-  color: 0x88ccff,
-  transparent: true,
-  opacity: 0.3,
-  roughness: 0.0,
-  metalness: 0.1,
-  transmission: 0.9,
-  thickness: 0.1,
-});
+const crearCanceleria = () => {
+  const marcos: THREE.BufferGeometry[] = [];
+  const vidrios: THREE.BufferGeometry[] = [];
+  const cortinas: THREE.BufferGeometry[] = [];
+  const repisones: THREE.BufferGeometry[] = [];
+  for (const muro of MUROS) {
+    const afuera = haciaAfuera(muro);
+    for (const vano of muro.vanos) {
+      const { x, ancho, abajo, alto, tipo } = vano;
+      if (tipo === 'claro') continue;
+      const centroY = abajo + alto / 2;
+      const marco = (size: [number, number, number], pos: [number, number, number]) => marcos.push(cajaEnMuro(size, pos, muro));
 
-const framesMaterial = new THREE.MeshStandardMaterial({
-  color: 0x1a1a1a,
-  roughness: 0.2,
-  metalness: 0.8,
-});
+      for (const lado of [-1, 1]) marco([ancho, MARCO, FONDO_MARCO], [x, centroY + (lado * (alto - MARCO)) / 2, 0]);
+      const hojas = numeroHojas(ancho);
+      for (let i = 0; i <= hojas; i++) {
+        if (tipo === 'puerta' && i > 0 && i < hojas) continue; // Ese poste se mueve con las hojas
+        // Un poco menos de fondo, para que no coincidan con las piezas horizontales
+        marco([MARCO, alto, FONDO_MARCO - 0.01], [x - (ancho - MARCO) / 2 + (i * (ancho - MARCO)) / hojas, centroY, 0]);
+      }
+      // Los vidrios de las hojas que abren están en <Puertas>
+      const corrediza = hojaCorrediza(vano);
+      if (corrediza !== null) {
+        const w = (ancho - MARCO) / hojas;
+        for (let i = 0; i < hojas; i++) {
+          if (i !== corrediza) vidrios.push(cajaEnMuro([w, alto - MARCO, 0.02], [x - (ancho - MARCO) / 2 + (i + 0.5) * w, centroY, 0], muro));
+        }
+      } else if (tipo !== 'puerta') {
+        vidrios.push(cajaEnMuro([ancho - MARCO, alto - MARCO, 0.02], [x, centroY, 0], muro));
+      }
+      if (abajo > 0) repisones.push(cajaEnMuro([ancho + 0.12, 0.05, 0.16], [x, abajo - 0.02, afuera * (GROSOR / 2 + 0.01)], muro));
 
-const woodMaterial = new THREE.MeshStandardMaterial({
-  color: 0x8b6914,
-  roughness: 0.6,
-  metalness: 0.0,
-});
+      const vestibulo = muro.acabado === 'madera' && muro.centro[1] === 2.9;
+      if (alto > 1.8 && ancho >= 1.8 && tipo !== 'puerta' && !vestibulo) {
+        const tela = ancho * 0.16;
+        for (const lado of [-1, 1]) {
+          cortinas.push(colocarEnMuro(crearCortina(tela, muro.alto - 0.25, x + lado * (ancho / 2 - tela / 2), (muro.alto - 0.25) / 2 + 0.03, -afuera * 0.2), muro));
+        }
+      }
+    }
+  }
+  return { marcos, vidrios, cortinas: unir(cortinas), repisones: unir(repisones) };
+};
 
+const crearBarandales = () => {
+  const bordes = [...BARANDALES, ...BARANDALES_INTERIORES];
+  return {
+    vidrios: bordes.map((b) => cajaEnMuro([b.largo - 0.02, 0.9, 0.02], [0, 0.52, 0], b)),
+    marcos: bordes.flatMap((b) => [
+      cajaEnMuro([b.largo, 0.035, 0.05], [0, 0.98, 0], b),
+      cajaEnMuro([b.largo, 0.08, 0.06], [0, 0.04, 0], b),
+    ]),
+  };
+};
 
-// === BASIC COMPONENTS ===
-const Wall = ({ 
-  position, 
-  size, 
-  rotation = [0, 0, 0],
-  material = whiteConcreteMaterial
-}: { 
-  position: [number, number, number]; 
-  size: [number, number, number]; 
-  rotation?: [number, number, number];
-  material?: THREE.Material;
-}) => (
-  <mesh position={position} rotation={rotation} material={material} castShadow receiveShadow>
-    <boxGeometry args={size} />
-  </mesh>
+// Duela vertical sobre los muros de madera, por fuera y librando los vanos
+const crearDuela = () => {
+  // Tablas anchas y poco salientes: los cantos muy finos destellan vistos de lejos
+  const PASO = 0.2;
+  const tiras: THREE.BufferGeometry[] = [];
+  for (const muro of MUROS.filter((m) => m.acabado === 'madera')) {
+    const n = Math.floor(muro.largo / PASO);
+    const z = haciaAfuera(muro) * (GROSOR / 2 + 0.008);
+    for (let i = 0; i < n; i++) {
+      const x = -muro.largo / 2 + (i + 0.5) * (muro.largo / n);
+      const v = muro.vanos.find((v) => Math.abs(x - v.x) < v.ancho / 2 + 0.05);
+      const partes = v ? [[0, v.abajo - 0.04], [v.abajo + v.alto, muro.alto]] : [[0, muro.alto]];
+      for (const [y0, y1] of partes) {
+        if (y1 - y0 < 0.05) continue;
+        const tabla = cajaEnMuro([muro.largo / n - 0.018, y1 - y0, 0.016], [x, (y0 + y1) / 2, z], muro);
+        // Cada tabla toma otra zona de la veta
+        const { uv } = tabla.attributes;
+        for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) + i * 0.73, uv.getY(k) + i * 0.41);
+        tiras.push(tabla);
+      }
+    }
+  }
+  return tiras;
+};
+
+const crearEscaleraFlotante = () => {
+  const { x, z, ancho, escalones, huella, peralte } = ESCALERA;
+  const huellas = Array.from({ length: escalones }, (_, i) =>
+    crearCaja([ancho, 0.05, huella + 0.03], [x, NIVELES[0] + (i + 1) * peralte - 0.025, z - (i + 0.5) * huella]),
+  );
+  const pendiente = Math.atan2(peralte, huella);
+  const largo = Math.hypot(peralte, huella) * escalones;
+  const centroY = NIVELES[0] + ((escalones + 1) * peralte) / 2;
+  const centroZ = z - (escalones * huella) / 2;
+  const lado = x - ancho / 2 + 0.03;
+  // Viga central bajo los escalones y pasamanos con sus postes
+  const viga = crearCaja([0.12, 0.16, largo - 0.3], [0, 0, 0]).rotateX(pendiente).translate(x, centroY - 0.2, centroZ);
+  const pasamanos = crearCaja([0.04, 0.04, largo], [0, 0, 0]).rotateX(pendiente).translate(lado, centroY + 0.9, centroZ);
+  const postes = [0, 3, 6, 9, 12, 15].map((i) =>
+    crearCaja([0.03, 0.9, 0.03], [lado, NIVELES[0] + (i + 1) * peralte + 0.45, z - (i + 0.5) * huella]),
+  );
+  return { huellas: unir(huellas), estructura: [viga, pasamanos, ...postes] };
+};
+
+// Pérgola de la terraza: vigas de madera sobre postes de acero
+const crearPergola = () => {
+  const y = NIVELES[1] + 2.75;
+  const [z0, z1] = [-0.7, 3.5];
+  const X = 8.7;
+  return {
+    postes: [z0, z1].map((z) => crearBarra([X, NIVELES[1], z], [X, y, z], 0.09)),
+    vigas: [
+      crearCaja([0.1, 0.18, z1 - z0 + 0.5], [X, y + 0.09, (z0 + z1) / 2]),
+      ...Array.from({ length: 13 }, (_, i) => crearCaja([3.1, 0.14, 0.055], [7.6, y + 0.25, z0 - 0.1 + (i * (z1 - z0 + 0.2)) / 12])),
+    ],
+  };
+};
+
+const cancel = crearCanceleria();
+const barandales = crearBarandales();
+const escalera = crearEscaleraFlotante();
+const pergola = crearPergola();
+
+const TECHO = AZOTEA + ALTO_LOSA;
+const TECHO_ALTO = TECHO_TORRE + ALTO_LOSA;
+const ACABADO = 0.01; // Grueso del mármol sobre cada losa
+
+const GRUESO_PIEDRA = 0.38;
+const muros = (Object.keys(RECUBRIMIENTOS) as Acabado[]).map((acabado) => ({
+  material: RECUBRIMIENTOS[acabado],
+  geometria: unir([
+    crearMuros([...MUROS.filter((m) => m.acabado === acabado), ...(acabado === 'blanco' ? PRETILES : [])]),
+    // La laja engruesa el muro que corta la fachada
+    ...(acabado === 'piedra' ? [cajaEnMuro([MURO_PIEDRA.largo + 0.1, MURO_PIEDRA.alto, GRUESO_PIEDRA], [0, MURO_PIEDRA.alto / 2, 0], MURO_PIEDRA)] : []),
+  ]),
+}));
+const base = crearPlaca(BASE, -0.1, 0.2);
+const losas = unir(crearLosas(ACABADO));
+// ExtrudeGeometry separa tapas y cantos: el mármol va arriba y el canto queda del color de la losa
+const pisoAlto = crearPlaca(LOSA_ENTREPISO, NIVELES[1] - ACABADO, NIVELES[1], [HUECO_ESCALERA, HUECO_VESTIBULO]);
+const pisoAltoMateriales = [pisoMaterial, blancoMaterial];
+const pisoBajo = crearFirme();
+
+const plafones = [
+  crearPlaca(rectangulo(-5.8, 4, -1.6, 5.7), NIVELES[1] - ALTO_LOSA - 0.02, NIVELES[1] - ALTO_LOSA),
+  crearPlaca(rectangulo(-1.4, 3, 1.6, 4.85), NIVELES[1] - ALTO_LOSA - 0.02, NIVELES[1] - ALTO_LOSA),
+  crearPlaca(ALERO_AZOTEA, AZOTEA - 0.02, AZOTEA),
+];
+const madera = unir([...crearDuela(), ...pergola.vigas, ...plafones]);
+
+// Botes de luz en los plafones de madera
+const luces = unir(
+  ([
+    ...[-5, -3.7, -2.4].map((x) => [x, NIVELES[1] - ALTO_LOSA, 4.7]),
+    ...[-0.6, 0.8].map((x) => [x, NIVELES[1] - ALTO_LOSA, 3.9]),
+    ...[2.6, 3.9, 5.2].map((x) => [x, AZOTEA, 3.4]),
+  ] as [number, number, number][]).map(([x, y, z]) => new THREE.CylinderGeometry(0.06, 0.06, 0.02, 20).toNonIndexed().translate(x, y - 0.025, z)),
 );
 
-// Modern window with glass
-const Window = ({
-  position,
-  width = 1.4,
-  height = 1.8,
-  rotation = [0, 0, 0],
-}: {
-  position: [number, number, number];
-  width?: number;
-  height?: number;
-  rotation?: [number, number, number];
-}) => {
-  const frameThickness = 0.04;
-  const frameDepth = 0.08;
-  
-  return (
-    <group position={position} rotation={rotation}>
-      {/* Glass pane */}
-      <mesh material={glassMaterial}>
-        <boxGeometry args={[width - frameThickness * 2, height - frameThickness * 2, 0.02]} />
-      </mesh>
-      {/* Frame - top */}
-      <mesh position={[0, height / 2 - frameThickness / 2, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[width, frameThickness, frameDepth]} />
-      </mesh>
-      {/* Frame - bottom */}
-      <mesh position={[0, -height / 2 + frameThickness / 2, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[width, frameThickness, frameDepth]} />
-      </mesh>
-      {/* Frame - left */}
-      <mesh position={[-width / 2 + frameThickness / 2, 0, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[frameThickness, height, frameDepth]} />
-      </mesh>
-      {/* Frame - right */}
-      <mesh position={[width / 2 - frameThickness / 2, 0, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[frameThickness, height, frameDepth]} />
-      </mesh>
-      {/* Center divider vertical */}
-      <mesh position={[0, 0, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[frameThickness, height - frameThickness * 2, frameDepth]} />
-      </mesh>
+const azoteaRecamara = crearPlaca(rectangulo(-5.8, -3.8, -1.6, 5.5), TECHO, TECHO + 0.02);
+const impermeabilizante = unir([
+  crearPlaca(ALERO_AZOTEA, TECHO, TECHO + 0.02),
+  crearPlaca(rectangulo(-1.4, -4, 1.8, -0.3), TECHO, TECHO + 0.02),
+  crearPlaca(rectangulo(-1.8, -0.5, 1.6, 2.8), TECHO_ALTO, TECHO_ALTO + 0.02),
+]);
 
+// Domos sobre la escalera: brocal y cubierta
+const DOMOS = [-1.6, 0.2];
+const herreria = unir([
+  ...cancel.marcos, ...barandales.marcos, ...escalera.estructura, ...pergola.postes,
+  ...PRETILES.map((p) => cajaEnMuro([p.largo + 0.04, 0.04, GROSOR + 0.08], [0, p.alto + 0.02, 0], p)),
+  crearReborde(ORILLA_AZOTEA, 0.12, TECHO, TECHO + 0.16),
+  crearReborde([[-1.9, 3.4], [-1.9, -0.6], [2.1, -0.6], [2.1, 2.8]], 0.1, TECHO_ALTO, TECHO_ALTO + 0.1),
+  cajaEnMuro([MURO_PIEDRA.largo + 0.16, 0.05, GRUESO_PIEDRA + 0.06], [0, MURO_PIEDRA.alto + 0.025, 0], MURO_PIEDRA),
+  ...DOMOS.map((z) => crearCaja([1.3, 0.05, 1.3], [4.65, TECHO + 0.27, z])),
+]);
+const brocales = unir([
+  ...DOMOS.map((z) => crearCaja([1.2, 0.25, 1.2], [4.65, TECHO + 0.125, z])),
+  // Equipo de aire acondicionado
+  crearCaja([0.9, 0.75, 0.4], [2.7, TECHO + 0.42, -3.2]),
+]);
+const vidrios = unir([
+  ...cancel.vidrios, ...barandales.vidrios,
+  ...DOMOS.map((z) => new THREE.SphereGeometry(0.82, 24, 8, 0, Math.PI * 2, 0, Math.PI / 4).toNonIndexed().scale(1, 0.8, 1).translate(4.65, TECHO - 0.16, z)),
+]);
 
-    </group>
-  );
-};
+/** Etapa 3: la casa del plano con recubrimientos, cancelería, muebles y jardín. */
+export const FinishedHouse = () => (
+  <group>
+    <mesh geometry={base} material={pavimentoMaterial} castShadow receiveShadow />
+    {muros.map(({ geometria, material }, i) => (
+      <mesh key={i} geometry={geometria} material={material} castShadow receiveShadow />
+    ))}
+    <mesh geometry={losas} material={blancoMaterial} castShadow receiveShadow />
+    <mesh geometry={cancel.repisones} material={blancoMaterial} castShadow receiveShadow />
+    <mesh geometry={brocales} material={blancoMaterial} castShadow receiveShadow />
+    <mesh geometry={pisoBajo} material={pisoMaterial} receiveShadow />
+    <mesh geometry={pisoAlto} material={pisoAltoMateriales} receiveShadow />
+    <mesh geometry={impermeabilizante} material={azoteaMaterial} receiveShadow />
+    <mesh geometry={azoteaRecamara} material={terracotaMaterial} receiveShadow />
+    <mesh geometry={madera} material={maderaMaterial} castShadow receiveShadow />
+    <mesh geometry={escalera.huellas} material={maderaMaterial} castShadow receiveShadow />
+    <mesh geometry={herreria} material={herreriaMaterial} castShadow receiveShadow />
+    <mesh geometry={cancel.cortinas} material={cortinaMaterial} castShadow receiveShadow />
+    <mesh geometry={luces} material={luzMaterial} />
+    <mesh geometry={vidrios} material={vidrioMaterial} />
 
-// Wall with window opening and glass
-const WallWithWindow = ({ 
-  position, 
-  wallWidth,
-  wallHeight,
-  wallThickness,
-  windowWidth = 1.4,
-  windowHeight = 1.8,
-  windowOffsetY = 0.2,
-  rotation = [0, 0, 0],
-  isVertical = false
-}: { 
-  position: [number, number, number]; 
-  wallWidth: number;
-  wallHeight: number;
-  wallThickness: number;
-  windowWidth?: number;
-  windowHeight?: number;
-  windowOffsetY?: number;
-  rotation?: [number, number, number];
-  isVertical?: boolean;
-}) => {
-  const sillHeight = wallHeight / 2 - windowHeight / 2 + windowOffsetY;
-  const topHeight = wallHeight - sillHeight - windowHeight;
-  const sideWidth = (wallWidth - windowWidth) / 2;
-  
-  return (
-    <group position={position} rotation={rotation}>
-      {/* Left section */}
-      <mesh 
-        position={isVertical ? [0, 0, -wallWidth / 2 + sideWidth / 2] : [-wallWidth / 2 + sideWidth / 2, 0, 0]} 
-        material={whiteConcreteMaterial} 
-        castShadow 
-        receiveShadow
-      >
-        <boxGeometry args={isVertical ? [wallThickness, wallHeight, sideWidth] : [sideWidth, wallHeight, wallThickness]} />
-      </mesh>
-      {/* Right section */}
-      <mesh 
-        position={isVertical ? [0, 0, wallWidth / 2 - sideWidth / 2] : [wallWidth / 2 - sideWidth / 2, 0, 0]} 
-        material={whiteConcreteMaterial} 
-        castShadow 
-        receiveShadow
-      >
-        <boxGeometry args={isVertical ? [wallThickness, wallHeight, sideWidth] : [sideWidth, wallHeight, wallThickness]} />
-      </mesh>
-      {/* Bottom section (sill) */}
-      <mesh 
-        position={[0, -wallHeight / 2 + sillHeight / 2, 0]} 
-        material={whiteConcreteMaterial} 
-        castShadow 
-        receiveShadow
-      >
-        <boxGeometry args={isVertical ? [wallThickness, sillHeight, windowWidth] : [windowWidth, sillHeight, wallThickness]} />
-      </mesh>
-      {/* Top section (lintel) */}
-      <mesh 
-        position={[0, wallHeight / 2 - topHeight / 2, 0]} 
-        material={whiteConcreteMaterial} 
-        castShadow 
-        receiveShadow
-      >
-        <boxGeometry args={isVertical ? [wallThickness, topHeight, windowWidth] : [windowWidth, topHeight, wallThickness]} />
-      </mesh>
-      {/* Glass window */}
-      <Window 
-        position={[0, windowOffsetY, isVertical ? 0 : wallThickness / 2 + 0.01]} 
-        width={windowWidth - 0.1} 
-        height={windowHeight - 0.1}
-        rotation={isVertical ? [0, Math.PI / 2, 0] : [0, 0, 0]}
-      />
-    </group>
-  );
-};
-
-// Large panoramic window
-const PanoramicWindow = ({
-  position,
-  width = 3,
-  height = 2.2,
-  rotation = [0, 0, 0],
-}: {
-  position: [number, number, number];
-  width?: number;
-  height?: number;
-  rotation?: [number, number, number];
-}) => {
-  const frameThickness = 0.05;
-  const frameDepth = 0.1;
-  const paneCount = 3;
-  const paneWidth = (width - frameThickness * (paneCount + 1)) / paneCount;
-  
-  return (
-    <group position={position} rotation={rotation}>
-      {/* Frame - top */}
-      <mesh position={[0, height / 2 - frameThickness / 2, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[width, frameThickness, frameDepth]} />
-      </mesh>
-      {/* Frame - bottom */}
-      <mesh position={[0, -height / 2 + frameThickness / 2, 0]} material={framesMaterial} castShadow>
-        <boxGeometry args={[width, frameThickness, frameDepth]} />
-      </mesh>
-      {/* Vertical frames and glass panes */}
-      {Array.from({ length: paneCount + 1 }).map((_, i) => (
-        <mesh 
-          key={`vframe-${i}`}
-          position={[-width / 2 + frameThickness / 2 + i * (paneWidth + frameThickness), 0, 0]} 
-          material={framesMaterial} 
-          castShadow
-        >
-          <boxGeometry args={[frameThickness, height, frameDepth]} />
-        </mesh>
-      ))}
-      {/* Glass panes */}
-      {Array.from({ length: paneCount }).map((_, i) => (
-        <mesh 
-          key={`glass-${i}`}
-          position={[-width / 2 + frameThickness + paneWidth / 2 + i * (paneWidth + frameThickness), 0, 0]} 
-          material={glassMaterial}
-        >
-          <boxGeometry args={[paneWidth, height - frameThickness * 2, 0.02]} />
-        </mesh>
-      ))}
-    </group>
-  );
-};
-
-const Floor = ({ position, size, material = floorMaterial }: { position: [number, number, number]; size: [number, number, number]; material?: THREE.Material }) => (
-  <mesh position={position} material={material} receiveShadow>
-    <boxGeometry args={size} />
-  </mesh>
-);
-
-// Modern column
-const Column = ({ position, height = 3.0 }: { position: [number, number, number]; height?: number }) => (
-  <mesh position={position} material={whiteConcreteMaterial} castShadow>
-    <boxGeometry args={[0.2, height, 0.2]} />
-  </mesh>
-);
-
-// Interior stairs - modern floating design
-const ModernStairs = ({ 
-  position, 
-  steps, 
-  width, 
-  direction = 1 
-}: { 
-  position: [number, number, number]; 
-  steps: number; 
-  width: number; 
-  direction?: 1 | -1;
-}) => {
-  const stepHeight = 0.18;
-  const stepDepth = 0.28;
-  
-  return (
-    <group position={position}>
-      {Array.from({ length: steps }).map((_, i) => (
-        <group key={i}>
-          {/* Step */}
-          <mesh 
-            position={[0, i * stepHeight + stepHeight / 2, i * stepDepth * direction]} 
-            material={woodMaterial}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[width, 0.04, stepDepth + 0.02]} />
-          </mesh>
-          {/* Step support */}
-          <mesh 
-            position={[0, i * stepHeight, i * stepDepth * direction]} 
-            material={accentMaterial}
-            castShadow
-          >
-            <boxGeometry args={[0.08, stepHeight, 0.08]} />
-          </mesh>
-        </group>
-      ))}
-      {/* Metal railing instead of glass */}
-      <mesh 
-        position={[width / 2 + 0.02, steps * stepHeight + 0.5, steps * stepDepth * direction / 2]}
-        material={accentMaterial}
-        castShadow
-      >
-        <boxGeometry args={[0.04, 0.04, steps * stepDepth + 0.5]} />
-      </mesh>
-      {/* Railing posts */}
-      <mesh 
-        position={[width / 2 + 0.02, steps * stepHeight / 2 + 0.25, 0]}
-        material={accentMaterial}
-        castShadow
-      >
-        <boxGeometry args={[0.04, steps * stepHeight + 0.5, 0.04]} />
-      </mesh>
-      <mesh 
-        position={[width / 2 + 0.02, steps * stepHeight / 2 + 0.25, steps * stepDepth * direction]}
-        material={accentMaterial}
-        castShadow
-      >
-        <boxGeometry args={[0.04, steps * stepHeight + 0.5, 0.04]} />
-      </mesh>
-    </group>
-  );
-};
-
-// Modern tree
-const ModernTree = ({ position, height = 4 }: { position: [number, number, number]; height?: number }) => {
-  const trunkHeight = height * 0.4;
-  const trunkRadius = height * 0.03;
-  
-  return (
-    <group position={position}>
-      <mesh position={[0, trunkHeight / 2, 0]} castShadow>
-        <cylinderGeometry args={[trunkRadius * 0.8, trunkRadius, trunkHeight, 12]} />
-        <meshStandardMaterial color={0x4a3728} roughness={0.8} />
-      </mesh>
-      <mesh position={[0, trunkHeight + height * 0.2, 0]} castShadow>
-        <sphereGeometry args={[height * 0.22, 16, 16]} />
-        <meshStandardMaterial color={0x2d5a3d} roughness={0.7} />
-      </mesh>
-      <mesh position={[0.3, trunkHeight + height * 0.15, 0.2]} castShadow>
-        <sphereGeometry args={[height * 0.18, 16, 16]} />
-        <meshStandardMaterial color={0x3d6b4d} roughness={0.7} />
-      </mesh>
-      <mesh position={[-0.2, trunkHeight + height * 0.25, -0.1]} castShadow>
-        <sphereGeometry args={[height * 0.15, 16, 16]} />
-        <meshStandardMaterial color={0x3a6848} roughness={0.7} />
-      </mesh>
-    </group>
-  );
-};
-
-// Decorative planter
-const Planter = ({ position }: { position: [number, number, number] }) => (
-  <group position={position}>
-    <mesh position={[0, 0.3, 0]} material={whiteConcreteMaterial} castShadow receiveShadow>
-      <boxGeometry args={[0.8, 0.6, 0.8]} />
-    </mesh>
-    <mesh position={[0, 0.7, 0]} castShadow>
-      <sphereGeometry args={[0.35, 12, 12]} />
-      <meshStandardMaterial color={0x2d5a3d} roughness={0.7} />
-    </mesh>
+    <Puertas />
+    <Muebles />
+    <Jardin />
+    <Arboles />
   </group>
 );
-
-// === MAIN HOUSE COMPONENT ===
-export const FinishedHouse = () => {
-  const groupRef = useRef<THREE.Group>(null);
-
-  const wallThickness = 0.2;
-  const floorHeight = 3.2;
-  
-  // Main block - larger modern proportions
-  const mainWidth = 12;
-  const mainDepth = 8;
-  
-  // Extension (L-shape) - garage/office area
-  const extWidth = 5;
-  const extDepth = 5;
-
-  return (
-    <group ref={groupRef}>
-      {/* ========== GROUND / LANDSCAPE ========== */}
-      <mesh position={[2, -0.05, 0]} receiveShadow rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[30, 25]} />
-        <meshStandardMaterial color={0x4a7c4e} roughness={0.9} />
-      </mesh>
-
-      {/* Driveway/patio */}
-      <mesh position={[2, 0.02, mainDepth / 2 + 2]} receiveShadow>
-        <boxGeometry args={[8, 0.05, 4]} />
-        <meshStandardMaterial color={0x808080} roughness={0.5} />
-      </mesh>
-
-      {/* ========== FOUNDATION ========== */}
-      <mesh position={[2, 0.1, 0]} receiveShadow castShadow>
-        <boxGeometry args={[mainWidth + extWidth + 1, 0.2, mainDepth + 1]} />
-        <meshStandardMaterial color={0xe8e8e8} roughness={0.3} />
-      </mesh>
-
-      {/* ========== FIRST FLOOR ========== */}
-      <Floor position={[0, 0.25, 0]} size={[mainWidth, 0.1, mainDepth]} />
-      <Floor position={[mainWidth / 2 + extWidth / 2, 0.25, mainDepth / 2 - extDepth / 2]} size={[extWidth, 0.1, extDepth]} />
-
-      {/* Front wall - main block with panoramic windows and door */}
-      {/* Left section with window */}
-      <WallWithWindow 
-        position={[-mainWidth / 3.4 , floorHeight / 2 + 0.3, mainDepth / 2 - wallThickness / 2]} 
-        wallWidth={mainWidth / 2 - 1.2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={2.0}
-        windowHeight={2.2}
-      />
-      
-      {/* Door section - wall above door */}
-
-      
-      {/* Right section - panoramic window */}
-      <Wall 
-        position={[mainWidth / 2.75, floorHeight / 2 + 0.3, mainDepth / 2 - wallThickness / 2]} 
-        size={[mainWidth / 2 - 2 , floorHeight, wallThickness]} 
-      />
-      <PanoramicWindow 
-        position={[mainWidth / 4 - 2.4, floorHeight / 2.3, mainDepth / 2]} 
-        width={3.5}
-        height={2.4}
-      />
-      {/* Top strip above panoramic */}
-      <Wall 
-        position={[mainWidth / 4 - 2, floorHeight + 0.35 - 0.4, mainDepth / 2 - wallThickness / 2]} 
-        size={[6, 0.8, wallThickness]} 
-      />
-
-      {/* Back wall - main block */}
-      <WallWithWindow 
-        position={[-mainWidth / 4, floorHeight / 2 + 0.3, -mainDepth / 2 + wallThickness / 2]} 
-        wallWidth={mainWidth / 2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.6}
-        windowHeight={2.0}
-      />
-      <WallWithWindow 
-        position={[mainWidth / 4, floorHeight / 2 + 0.3, -mainDepth / 2 + wallThickness / 2]} 
-        wallWidth={mainWidth / 2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.6}
-        windowHeight={2.0}
-      />
-
-      {/* Left wall - main block */}
-      <WallWithWindow 
-        position={[-mainWidth / 2 + wallThickness / 2, floorHeight / 2 + 0.3, 0]} 
-        wallWidth={mainDepth - 0.4}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={2.0}
-        windowHeight={2.2}
-        isVertical={true}
-      />
-
-      {/* Right wall - main block (partial) */}
-      <Wall 
-        position={[mainWidth / 2 - wallThickness / 2, floorHeight / 2 + 0.3, -(mainDepth - extDepth) / 2 - extDepth / 6]} 
-        size={[wallThickness, floorHeight, (mainDepth - extDepth)]} 
-      />
-
-      {/* Extension walls */}
-      <WallWithWindow 
-        position={[mainWidth / 2 + extWidth / 2, floorHeight / 2 + 0.3, mainDepth / 2 - wallThickness / 2]} 
-        wallWidth={extWidth - 0.4}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.8}
-        windowHeight={2.0}
-      />
-      <WallWithWindow 
-        position={[mainWidth / 2 + extWidth - wallThickness / 2, floorHeight / 2 + 0.3, mainDepth / 2 - extDepth / 2]} 
-        wallWidth={extDepth - 0.4}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.8}
-        windowHeight={2.0}
-        isVertical={true}
-      />
-      <Wall 
-        position={[mainWidth / 2 + extWidth / 2, floorHeight / 2 + 0.3, mainDepth / 2 - extDepth + wallThickness / 2]} 
-        size={[extWidth - 0.4, floorHeight, wallThickness]} 
-      />
-
-      {/* Interior wall - first floor */}
-
-
-      {/* ========== SECOND FLOOR ========== */}
-      <Floor position={[0, floorHeight + 0.4, 0]} size={[mainWidth, 0.15, mainDepth]} />
-
-      {/* Front wall - second floor */}
-      <WallWithWindow 
-        position={[-mainWidth / 4, floorHeight + floorHeight / 2 + 0.5, mainDepth / 2 - wallThickness / 2]} 
-        wallWidth={mainWidth / 2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.8}
-        windowHeight={2.0}
-      />
-      <WallWithWindow 
-        position={[mainWidth / 4, floorHeight + floorHeight / 2 + 0.5, mainDepth / 2 - wallThickness / 2]} 
-        wallWidth={mainWidth / 2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.8}
-        windowHeight={2.0}
-      />
-
-      {/* Back wall - second floor */}
-      <WallWithWindow 
-        position={[-mainWidth / 4, floorHeight + floorHeight / 2 + 0.5, -mainDepth / 2 + wallThickness / 2]} 
-        wallWidth={mainWidth / 2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.6}
-        windowHeight={2.0}
-      />
-      <WallWithWindow 
-        position={[mainWidth / 4, floorHeight + floorHeight / 2 + 0.5, -mainDepth / 2 + wallThickness / 2]} 
-        wallWidth={mainWidth / 2}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={1.6}
-        windowHeight={2.0}
-      />
-
-      {/* Left wall - second floor */}
-      <WallWithWindow 
-        position={[-mainWidth / 2 + wallThickness / 2, floorHeight + floorHeight / 2 + 0.5, 0]} 
-        wallWidth={mainDepth - 0.4}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={2.0}
-        windowHeight={2.2}
-        isVertical={true}
-      />
-
-      {/* Right wall - second floor */}
-      <WallWithWindow 
-        position={[mainWidth / 2 - wallThickness / 2, floorHeight + floorHeight / 2 + 0.5, 0]} 
-        wallWidth={mainDepth - 0.4}
-        wallHeight={floorHeight}
-        wallThickness={wallThickness}
-        windowWidth={2.0}
-        windowHeight={2.2}
-        isVertical={true}
-      />
-
-      {/* Interior wall - second floor */}
-      <Wall 
-        position={[-1, floorHeight + floorHeight / 2 + 0.5, 0]} 
-        size={[wallThickness, floorHeight, mainDepth - 1.5]} 
-      />
-
-      {/* ========== ROOF ========== */}
-      {/* Main flat roof with overhang */}
-      <mesh position={[0, floorHeight * 2 + 0.65, 0]} material={whiteConcreteMaterial} castShadow receiveShadow>
-        <boxGeometry args={[mainWidth + 0.8, 0.2, mainDepth + 0.8]} />
-      </mesh>
-      
-      {/* Roof accent line */}
-      <mesh position={[0, floorHeight * 2 + 0.8, mainDepth / 2 + 0.3]} material={accentMaterial} castShadow>
-        <boxGeometry args={[mainWidth + 0.8, 0.1, 0.15]} />
-      </mesh>
-      <mesh position={[0, floorHeight * 2 + 0.8, -mainDepth / 2 - 0.3]} material={accentMaterial} castShadow>
-        <boxGeometry args={[mainWidth + 0.8, 0.1, 0.15]} />
-      </mesh>
-
-      {/* Extension roof - terrace */}
-      <Floor 
-        position={[mainWidth / 2 + extWidth / 2, floorHeight + 0.4, mainDepth / 2 - extDepth / 2]} 
-        size={[extWidth + 0.3, 0.15, extDepth + 0.3]} 
-      />
-      
-        {/* Terrace glass railing - front */}
-        {/* Terrace glass railing - front */}
-        <mesh 
-        position={[mainWidth / 2 + extWidth / 2, floorHeight + 0.95, mainDepth / 2 + 0.1]} 
-        material={glassMaterial}
-        >
-        <boxGeometry args={[extWidth, 1.0, 0.02]} />
-        </mesh>
-
-    {/* Terrace glass railing - right side */}
-    {/* Terrace glass railing - front (frente) */}
-    <mesh 
-    position={[mainWidth / 2 + extWidth / 2, floorHeight + 0.95, mainDepth / 2 + 0.1]} 
-    material={glassMaterial}
-    >
-    <boxGeometry args={[extWidth, 1.0, 0.02]} />
-    </mesh>
-
-    {/* Terrace glass railing - right side (lado derecho) */}
-    <mesh 
-    position={[mainWidth / 2 + extWidth + 0.1, floorHeight + 0.95, mainDepth / 2 - extDepth / 2]} 
-    material={glassMaterial}
-    >
-    <boxGeometry args={[0.02, 1.0, extDepth]} />
-    </mesh>
-
-
-    {/* Terrace glass railing - back (lado trasero) */}
-    <mesh 
-    position={[mainWidth / 2 + extWidth / 2, floorHeight + 0.95, mainDepth / 2 - extDepth - 0.1]} 
-    material={glassMaterial}
-    >
-    <boxGeometry args={[extWidth, 1.0, 0.02]} />
-    </mesh>
-
-
-
-
-      {/* Railing posts */}
-      <Column position={[mainWidth / 2 + 0.1, floorHeight + 0.95, mainDepth / 2 + 0.1]} height={1.0} />
-      <Column position={[mainWidth / 2 + extWidth - 0.1, floorHeight + 0.95, mainDepth / 2 + 0.1]} height={1.0} />
-      <Column position={[mainWidth / 2 + extWidth + 0.1, floorHeight + 0.95, mainDepth / 2 - extDepth + 0.1]} height={1.0} />
-      <Column position={[mainWidth / 2 - 0.1, floorHeight + 0.95, mainDepth / 2 - extDepth + 0.1]} height={1.0} />
-
-      {/* ========== MODERN ENTRANCE ========== */}
-      {/* Entrance canopy */}
-      <mesh position={[0.5, floorHeight - 0.5, mainDepth / 2 + 1]} material={accentMaterial} castShadow>
-        <boxGeometry args={[2.8, 0.1, 1.8]} />
-      </mesh>
-      {/* Canopy support */}
-      <Column position={[-0.7, (floorHeight - 0.5) / 2 + 0.3, mainDepth / 2 + 1.7]} height={floorHeight - 1} />
-      <Column position={[1.7, (floorHeight - 0.5) / 2 + 0.3, mainDepth / 2 + 1.7]} height={floorHeight - 1} />
-
-      {/* Door frame */}
-      <mesh position={[0.5, 1.4, mainDepth / 2 + 0.02]} material={framesMaterial} castShadow>
-        <boxGeometry args={[1.6, 2.6, 0.08]} />
-      </mesh>
-      {/* Door glass */}
-      <mesh position={[0.5, 1.4, mainDepth / 2 + 0.04]} material={glassMaterial}>
-        <boxGeometry args={[1.4, 2.4, 0.02]} />
-      </mesh>
-
-      {/* ========== INTERIOR STAIRS ========== */}
-      <ModernStairs position={[4.7, 0.3, 1.2]} steps={16} width={1.2} direction={-1} />
-
-      {/* ========== LANDSCAPING ========== */}
-      <ModernTree position={[-mainWidth / 2 - 3, 0, mainDepth / 2 - 1]} height={5} />
-      <ModernTree position={[-mainWidth / 2 - 2, 0, -mainDepth / 2 + 2]} height={6} />
-      <ModernTree position={[mainWidth / 2 + extWidth + 3, 0, 0]} height={5.5} />
-      <ModernTree position={[mainWidth / 2 + 3, 0, -mainDepth / 2 - 2]} height={4.5} />
-
-      {/* Planters */}
-      <Planter position={[-0.5, 0, mainDepth / 2 + 2]} />
-      <Planter position={[3.5, 0, mainDepth / 2 + 2]} />
-      <Planter position={[mainWidth / 2 + extWidth + 1, 0, mainDepth / 2 - 1]} />
-
-      {/* Pool area */}
-      <mesh position={[-mainWidth / 4, 0.05, -mainDepth / 2 - 3]} receiveShadow>
-        <boxGeometry args={[5, 0.1, 3]} />
-        <meshStandardMaterial color={0xd0d0d0} roughness={0.3} />
-      </mesh>
-      <mesh position={[-mainWidth / 4, -0.15, -mainDepth / 2 - 3]}>
-        <boxGeometry args={[4.5, 0.4, 2.5]} />
-        <meshStandardMaterial color={0x4a9ece} roughness={0.1} transparent opacity={0.8} />
-      </mesh>
-    </group>
-  );
-};
 
 export default FinishedHouse;

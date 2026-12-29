@@ -10,24 +10,28 @@ interface ControlsProps {
 export const Controls = ({ viewMode, onViewChange, onPresetView }: ControlsProps) => {
   const [showInfo, setShowInfo] = useState(true);
 
+  const controlButtonStyle = "px-3 py-2 rounded-lg transition-all duration-200 font-medium flex items-center gap-2";
+  const controlButtonSecondary = "px-3 py-2 bg-gray-800/80 hover:bg-gray-700/80 text-white rounded-lg transition-all duration-200 flex items-center gap-2";
+  const controlButtonPrimary = "px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-all duration-200 flex items-center gap-2 font-medium";
+
   return (
     <>
       {/* Info Panel */}
       {showInfo && (
-        <div className="info-panel animate-fade-in">
+        <div className="absolute bottom-38 right-2 bg-white/90 backdrop-blur-md rounded-xl p-4 shadow-2xl border border-gray-200 max-w-xs z-10">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-lg font-bold text-foreground">Casa en Obra Negra</h2>
+            <h2 className="text-lg font-bold text-gray-800">Casa en Obra Gris</h2>
             <button 
               onClick={() => setShowInfo(false)}
-              className="text-muted-foreground hover:text-foreground transition-colors"
+              className="text-gray-500 hover:text-gray-700 transition-colors text-xl"
             >
               ×
             </button>
           </div>
-          <p className="text-sm text-muted-foreground mb-3">
-            Visualización 3D interactiva de una casa de dos plantas en construcción.
-          </p>
-          <div className="space-y-2 text-xs text-muted-foreground">
+        
+
+
+          <div className="space-y-2 text-xs text-gray-500">
             <div className="flex items-center gap-2">
               <Move3D className="w-4 h-4" />
               <span>Arrastra para rotar</span>
@@ -45,40 +49,34 @@ export const Controls = ({ viewMode, onViewChange, onPresetView }: ControlsProps
       )}
 
       {/* Main Control Panel */}
-      <div className="control-panel animate-fade-in">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="absolute top-3 left-100 transform -translate-x-1/2 bg-black/70 backdrop-blur-md rounded-2xl p-4 shadow-2xl border border-gray-700/50 z-10">
+        <div className="flex flex-wrap items-center justify-center gap-3">
           {/* View Mode Toggle */}
-          <div className="flex items-center gap-1 bg-muted rounded-lg p-1">
+          <div className="flex items-center gap-1 bg-gray-800/50 rounded-xl p-1">
             <button
               onClick={() => onViewChange('orbit')}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${
-                viewMode === 'orbit' 
-                  ? 'bg-accent text-accent-foreground' 
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              className={`${controlButtonStyle} ${viewMode === 'orbit' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white hover:bg-gray-700'}`}
             >
               <Eye className="w-4 h-4" />
               <span className="hidden sm:inline">360°</span>
             </button>
             <button
               onClick={() => onViewChange('firstPerson')}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-all ${
-                viewMode === 'firstPerson' 
-                  ? 'bg-accent text-accent-foreground' 
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              className={`${controlButtonStyle} ${viewMode === 'firstPerson' ? 'bg-blue-600 text-white' : 'text-gray-300 hover:text-white hover:bg-gray-700'}`}
             >
               <User className="w-4 h-4" />
               <span className="hidden sm:inline">Interior</span>
             </button>
           </div>
 
-        
+          {/* Separator */}
+          <div className="w-px h-8 bg-gray-600" />
+
           {/* Preset Views */}
           <div className="flex items-center gap-1">
             <button
               onClick={() => onPresetView('front')}
-              className="control-button-secondary flex items-center gap-1"
+              className={controlButtonSecondary}
               title="Vista frontal"
             >
               <ArrowUp className="w-4 h-4" />
@@ -86,7 +84,7 @@ export const Controls = ({ viewMode, onViewChange, onPresetView }: ControlsProps
             </button>
             <button
               onClick={() => onPresetView('back')}
-              className="control-button-secondary flex items-center gap-1"
+              className={controlButtonSecondary}
               title="Vista trasera"
             >
               <ArrowDown className="w-4 h-4" />
@@ -94,21 +92,21 @@ export const Controls = ({ viewMode, onViewChange, onPresetView }: ControlsProps
             </button>
             <button
               onClick={() => onPresetView('left')}
-              className="control-button-secondary flex items-center gap-1"
+              className={controlButtonSecondary}
               title="Vista izquierda"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
             <button
               onClick={() => onPresetView('right')}
-              className="control-button-secondary flex items-center gap-1"
+              className={controlButtonSecondary}
               title="Vista derecha"
             >
               <ArrowRight className="w-4 h-4" />
             </button>
             <button
               onClick={() => onPresetView('top')}
-              className="control-button-secondary flex items-center gap-1"
+              className={controlButtonSecondary}
               title="Vista superior"
             >
               <Maximize className="w-4 h-4" />
@@ -117,12 +115,12 @@ export const Controls = ({ viewMode, onViewChange, onPresetView }: ControlsProps
           </div>
 
           {/* Separator */}
-          <div className="w-px h-8 bg-border" />
+          <div className="w-px h-8 bg-gray-600" />
 
           {/* Interior Access */}
           <button
             onClick={() => onPresetView('interior')}
-            className="control-button-primary flex items-center gap-2"
+            className={controlButtonPrimary}
           >
             <Home className="w-4 h-4" />
             <span>Entrar</span>
@@ -134,9 +132,9 @@ export const Controls = ({ viewMode, onViewChange, onPresetView }: ControlsProps
       {!showInfo && (
         <button
           onClick={() => setShowInfo(true)}
-          className="absolute top-6 left-6 bg-card/90 backdrop-blur-md rounded-full p-3 shadow-lg border border-border hover:bg-card transition-colors"
+          className="absolute top-6 left-6 bg-white/90 backdrop-blur-md rounded-full p-3 shadow-lg border border-gray-200 hover:bg-white transition-colors z-10"
         >
-          <Eye className="w-5 h-5 text-foreground" />
+          <Eye className="w-5 h-5 text-gray-800" />
         </button>
       )}
     </>

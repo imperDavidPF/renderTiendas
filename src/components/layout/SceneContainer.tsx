@@ -1,8 +1,10 @@
 import React from 'react';
-import ObraNegraScene from '../obraNegra/Scene';
-import ObraGrisScene from '../obraGris/Scene';
 import { SceneNavigator } from './SceneNavigator';
-import AcabadosScene from '../acabados/AcabadosScene';
+
+// Cada etapa se descarga (código y texturas) solo cuando se abre
+const ObraNegraScene = React.lazy(() => import('../obraNegra/Scene'));
+const ObraGrisScene = React.lazy(() => import('../obraGris/Scene'));
+const AcabadosScene = React.lazy(() => import('../acabados/AcabadosScene'));
 
 interface SceneContainerProps {
   height?: string;
@@ -29,15 +31,17 @@ export const SceneContainer = ({ height = "500px" }: SceneContainerProps) => {
         style={{ height }}
       >
 
-        {
-          activeScene === 'obraNegra' ? (
-            <ObraNegraScene/>
-          ) : activeScene === 'obraGris' ? (
-            <ObraGrisScene/>
-          ): activeScene === 'acabados' ? (
-            <AcabadosScene/>
-          ) : ''
-        }
+        <React.Suspense
+          fallback={
+            <div className="flex h-screen items-center justify-center text-muted-foreground">
+              Cargando modelo 3D...
+            </div>
+          }
+        >
+          {activeScene === 'obraNegra' && <ObraNegraScene />}
+          {activeScene === 'obraGris' && <ObraGrisScene />}
+          {activeScene === 'acabados' && <AcabadosScene />}
+        </React.Suspense>
         
       </div>
     </div>
